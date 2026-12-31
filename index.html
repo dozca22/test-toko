@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tes Toko</title>
+<style>body{font:16px sans-serif;padding:16px;color-scheme:light dark}input,button{width:100%;padding:12px;margin:6px 0;box-sizing:border-box}pre{white-space:pre-wrap}</style>
+<input id="api" placeholder="URL Worker (https://....workers.dev)">
+<input id="secret" type="password" placeholder="NOTIF_SECRET (buat tes)">
+<button onclick="order()">1. Buat order</button>
+<button onclick="pay()">2. Kirim notif palsu</button>
+<button onclick="cek()">3. Cek status</button>
+<pre id="out"></pre>
+<script>
+let o, eventId;
+const $ = id => document.getElementById(id);
+async function call(path, opt) {
+  try {
+    const r = await fetch($("api").value.trim().replace(/\/$/, "") + path, opt);
+    const d = await r.json();
+    $("out").textContent = JSON.stringify(d, null, 2);
+    return d;
+  } catch (e) { $("out").textContent = "Gagal: " + e.message; }
+}
+async function order() {
+  o = await call("/order", { method: "POST", body: JSON.stringify({ key: crypto.randomUUID() }) });
+  eventId = crypto.randomUUID();
+}
+function pay() {
+  if (!o) return;
+  call("/notif", { method: "POST", headers: { "X-Secret": $("secret").value }, body: JSON.stringify({ id: eventId, amount: o.amount }) });
+}
+function cek() { if (o) call("/status?id=" + o.id); }
+</script>
