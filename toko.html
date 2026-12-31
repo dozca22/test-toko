@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toko</title>
+<style>
+body{font:16px sans-serif;max-width:420px;margin:auto;padding:16px;text-align:center;background:#11131f;color:#f5f0e6}
+button,a.btn{display:block;width:100%;box-sizing:border-box;padding:14px;margin:10px 0;border:0;border-radius:30px;background:#c9a25a;color:#111;font:bold 16px sans-serif;text-decoration:none}
+#qr{background:#fff;padding:16px;display:inline-block}#qr img,#qr canvas{max-width:100%}
+h2{font-size:34px;margin:8px}[hidden]{display:none!important}
+</style>
+<h1>File Dummy</h1>
+<button id="buy">Beli</button>
+<div id="pay" hidden>
+  <div id="qr"></div>
+  <p>Bayar PERSIS sejumlah</p><h2 id="amt"></h2>
+  <p>Sisa waktu <span id="time"></span></p>
+</div>
+<p id="msg"></p>
+<a id="file" class="btn" hidden>Download file</a>
+<button id="reset" hidden>Pesanan baru</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// ===== ISI BAGIAN INI =====
+const API = "https://test-toko.dozca222.workers.dev";
+const QRIS = "00020101021126610014COM.GO-JEK.WWW01189360091430003879850210G0003879850303UMI51440014ID.CO.QRIS.WWW0215ID10266260822040303UMI5204581653033605802ID5907Dozca226007CILACAP61055328162070703A0163044219"; // teks QRIS statis (diawali 000201). Kosong = pakai gambar qris.png
+// ==========================
+
+const $ = id => document.getElementById(id);
+let order = null, timer;
+try { order = JSON.parse(localStorage.getItem("order")); } catch {}
+
+function crc16(s) {
+  let c = 0xFFFF;
+  for (const ch of s) {
+    c ^= ch.charCodeAt(0) << 8;
+    for (let i = 0; i < 8; i++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xFFFF;
+  }
+  return c.toString(16).toUpperCase().padStart(4, "0");
+}
+function dynamicQris(src, amount) {
+  let out = "", i = 0;
+  const tag = (t, v) => t + String(v.length).padStart(2, "0") + v;
+  while (i < src.length) {
+    const t = src.slice(i, i + 2), n = Number(src.slice(i + 2, i + 4));
+    const v = src.slice(i + 4, i + 4 + n);
+    i += 4 + n;
+    if (t === "63" || t === "54") continue;
+    if (t === "58") out += tag("54", String(amount));
+    out += tag(t, t === "01" ? "12" : v);
+  }
+  out += "6304";
+  return out + crc16(out);
+}
+function show() {
+  $("buy").hidden = true; $("pay").hidden = false; $("reset").hidden = false;
+  $("amt").textContent = "Rp " + order.amount.toLocaleString("id-ID");
+  $("qr").innerHTML = "";
+  if (QRIS) new QRCode($("qr"), { text: dynamicQris(QRIS.trim(), order.amount), width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M });
+  else $("qr").innerHTML = '<img src="qris.png" alt="QRIS">';
+  check();
+}
+async function check() {
+  clearTimeout(timer);
+  const current = order;
+  if (!current) return;
+  const left = Math.max(0, Math.floor((current.expires_at - Date.now()) / 1000));
+  $("time").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  try {
+    const d = await (await fetch(API + "/status?id=" + current.id)).json();
+    if (order !== current) return;
+    if (d.status === "paid") {
+      $("pay").hidden = true; $("msg").textContent = "Pembayaran diterima ✅";
+      $("file").href = d.link; $("file").hidden = false;
+      return;
+    }
+    if (d.status === "expired") {
+      $("pay").hidden = true; $("msg").textContent = "Waktu habis. Jangan transfer, buat pesanan baru.";
+      return;
+    }
+    $("msg").textContent = "Menunggu pembayaran...";
+  } catch { $("msg").textContent = "Koneksi bermasalah, mencoba lagi..."; }
+  timer = setTimeout(check, 4000);
+}
+$("buy").onclick = async () => {
+  $("buy").disabled = true;
+  let key;
+  try { key = localStorage.getItem("key"); } catch {}
+  key = key || crypto.randomUUID();
+  try {
+    localStorage.setItem("key", key);
+  } catch {}
+  try {
+    const r = await fetch(API + "/order", { method: "POST", body: JSON.stringify({ key }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error();
+    order = d;
+    try { localStorage.setItem("order", JSON.stringify(d)); } catch {}
+    show();
+  } catch { $("msg").textContent = "Gagal bikin pesanan, coba lagi."; }
+  $("buy").disabled = false;
+};
+$("reset").onclick = () => {
+  try { localStorage.removeItem("order"); localStorage.removeItem("key"); } catch {}
+  location.reload();
+};
+if (order) show();
+</script>
+</html>
